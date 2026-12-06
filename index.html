@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Continue Chat – carry your chat into a new one</title>
+<style>
+  :root {
+    --bg: #f3f6f8;
+    --surface: #ffffff;
+    --ink: #12202b;
+    --muted: #5b6b78;
+    --line: #d5dde3;
+    --accent: #0b7a6b;
+    --accent-ink: #ffffff;
+    --error: #b3261e;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e171d;
+      --surface: #16222a;
+      --ink: #e6eef3;
+      --muted: #93a4b1;
+      --line: #2a3a45;
+      --accent: #2fc4ac;
+      --accent-ink: #06201b;
+      --error: #ff8a80;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+  }
+  main { max-width: 680px; margin: 0 auto; }
+  h1 { font-size: 1.7rem; line-height: 1.2; margin: 24px 0 8px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 24px; max-width: 52ch; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  textarea {
+    width: 100%;
+    min-height: 180px;
+    resize: vertical;
+    padding: 14px;
+    font: inherit;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  textarea:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: 0.9rem; margin: 8px 0 16px; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 10px;
+    padding: 12px 20px;
+    border: 1px solid transparent;
+  }
+  .primary { background: var(--accent); color: var(--accent-ink); width: 100%; }
+  .primary:disabled { opacity: 0.6; cursor: wait; }
+  .secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  #status { min-height: 1.5em; margin: 14px 0 0; color: var(--muted); }
+  #status.error { color: var(--error); }
+  #outWrap { margin-top: 24px; display: none; }
+  #out { min-height: 260px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .count { color: var(--muted); font-size: 0.9rem; }
+  .privacy { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Carry your chat into a new one</h1>
+  <p class="sub">Hit a chat length limit? Paste the chat here, copy the short version, and paste it into a new chat. It picks up where you left off.</p>
+
+  <label for="input">Chat share link or chat text</label>
+  <textarea id="input" placeholder="Paste a public share link, or the whole conversation text"></textarea>
+  <p class="hint">Links from ChatGPT or Claude work when the site allows it. If a link fails, paste the text instead.</p>
+
+  <button id="go" class="primary">Make short version</button>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <section id="outWrap">
+    <label for="out">Paste this into your new chat</label>
+    <textarea id="out" readonly></textarea>
+    <div class="row">
+      <button id="copy" class="secondary">Copy</button>
+      <span id="count" class="count"></span>
+    </div>
+  </section>
+
+  <p class="privacy">Nothing is saved. Your chat is sent to an AI service to be shortened, then forgotten. If you used a share link, delete the link in ChatGPT or Claude when you are done, because anyone with it can read the chat.</p>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const go = $('go'), statusEl = $('status');
+
+  function setStatus(msg, isError) {
+    statusEl.textContent = msg;
+    statusEl.className = isError ? 'error' : '';
+  }
+
+  go.addEventListener('click', async () => {
+    const input = $('input').value.trim();
+    if (!input) return setStatus('Paste a chat link or the chat text first.', true);
+
+    go.disabled = true;
+    $('outWrap').style.display = 'none';
+    setStatus('Working on it. Long chats can take up to a minute.');
+
+    try {
+      const r = await fetch('/api/summarize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Something went wrong.');
+
+      $('out').value = data.result;
+      $('count').textContent = data.original.toLocaleString() + ' characters shortened to ' + data.chars.toLocaleString();
+      $('outWrap').style.display = 'block';
+      setStatus('Done. Copy it and paste it into a new chat.');
+      $('outWrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      setStatus(e.message, true);
+    } finally {
+      go.disabled = false;
+    }
+  });
+
+  $('copy').addEventListener('click', async () => {
+    const text = $('out').value;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      $('out').select();
+      document.execCommand('copy');
+    }
+    setStatus('Copied.');
+  });
+</script>
+</body>
+</html>
